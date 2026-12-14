@@ -2,7 +2,9 @@ import {requirePortalUser} from '../../assets/auth-common.js';
 import {supabase} from '../../assets/supabase-client.js';
 import {renderPortalLayout,escapeHtml} from '../components/layout.js';
 const result=await requirePortalUser();
-if(result){
+if(result && !['coffee_bean','treasurer'].includes(result.profile.role)){
+ location.replace('/committee/dashboard.html');
+}else if(result){
  const {user,profile}=result;
  const content=renderPortalLayout({user,profile,pageTitle:'PayPal Financial Dashboard'});
  const e=v=>escapeHtml(String(v??'—'));
