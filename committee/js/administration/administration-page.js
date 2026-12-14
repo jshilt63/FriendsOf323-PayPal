@@ -1,6 +1,6 @@
 import { supabase } from "../../assets/supabase-client.js";
 import { requirePortalUser } from "../../assets/auth-common.js";
-import { renderPortalLayout, escapeHtml } from "../components/layout.js?v=1.9.32";
+import { renderPortalLayout, escapeHtml } from "../components/layout.js?v=1.9.33";
 import { DataGrid } from "../components/data-grid.js";
 import { ROLE_LABELS } from "../shared/roles.js";
 import { AdministrationService } from "../services/administration-service.js?v=1.9.6";
