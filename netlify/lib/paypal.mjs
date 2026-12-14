@@ -17,7 +17,7 @@ export function cents(value) {
 export function response(status, body) { return new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}); }
 const base = () => paymentEnvironment() === 'sandbox' ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
 let cachedToken;
-export async function paypal(path, {method = 'GET', body, requestId, rawBody} = {}) {
+export async function paypalAccessToken() {
   const config = `${paymentEnvironment()}:${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`;
   if (!cachedToken || cachedToken.config !== config || cachedToken.expires < Date.now()) {
     const res = await fetch(`${base()}/v1/oauth2/token`, {
@@ -27,7 +27,11 @@ export async function paypal(path, {method = 'GET', body, requestId, rawBody} = 
     if (!res.ok || !data.access_token) fail('PayPal authentication failed. Check the sandbox credentials in Netlify.', 502);
     cachedToken = {config, token: data.access_token, expires: Date.now() + Math.max(1, Number(data.expires_in || 300) - 60) * 1000};
   }
-  const headers = {'Authorization': `Bearer ${cachedToken.token}`, 'Content-Type': 'application/json', 'Prefer': 'return=representation'};
+  return cachedToken.token;
+}
+export async function paypal(path, {method = 'GET', body, requestId, rawBody} = {}) {
+  const token = await paypalAccessToken();
+  const headers = {'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'Prefer': 'return=representation'};
   if (requestId) headers['PayPal-Request-Id'] = requestId;
   const res = await fetch(`${base()}${path}`, {method, headers, ...(body !== undefined || rawBody !== undefined ? {body: rawBody ?? JSON.stringify(body)} : {})});
   const data = await res.json().catch(() => ({}));
