@@ -53,7 +53,12 @@ async function initialize({ user, profile }) {
         <p class="cell-note">Most recent 250 recorded changes.</p>
         <button class="portal-button portal-button--secondary" id="refresh-audit" type="button">Refresh</button>
       </div>
-      <div id="audit-grid"></div>
+      <div class="audit-toolbar" style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px">
+<label>From <input type="date" id="audit-from"></label><label>To <input type="date" id="audit-to"></label>
+<label>User <select id="audit-user"><option value="">All users</option></select></label>
+<label>Activity <select id="audit-activity"><option value="">All activities</option></select></label>
+<label>Action <select id="audit-action"><option value="">All actions</option><option>INSERT</option><option>UPDATE</option><option>DELETE</option></select></label>
+</div><div id="audit-grid"></div>
     </section>
 
     ${inviteDialog()}
@@ -123,7 +128,7 @@ async function initialize({ user, profile }) {
         label: "Date/Time",
         render: row => formatDateTime(row.changed_at)
       },
-      { key: "table_name", label: "Table" },
+      { key: "activity", label: "Activity" },
       { key: "action", label: "Action" },
       {
         key: "changed_by_name",
@@ -131,18 +136,18 @@ async function initialize({ user, profile }) {
         render: row => escapeHtml(row.changed_by_name || row.changed_by || "System")
       },
       {
-        key: "record_id",
+        key: "record_label",
         label: "Record",
-        render: row => `<span class="audit-record">${escapeHtml(row.record_id || "—")}</span>`
+        render: row => `<span class="audit-record">${escapeHtml(row.record_label || row.record_id || "—")}</span>`
       },
       {
         key: "details",
         label: "Change",
         sortable: false,
-        render: row => `<details class="audit-details"><summary>View changes</summary>${renderChangeDetails(row)}</details>`
+        render: row => `<details class="audit-details"><summary>${escapeHtml(row.summary || "View changes")}</summary>${renderChangeDetails(row)}</details>`
       }
     ],
-    searchFields: ["table_name", "action", "changed_by_name", "record_id"],
+    searchFields: ["activity", "table_name", "action", "changed_by_name", "record_id", "record_label", "summary"],
     pageSize: 20,
     emptyMessage: "No audit records were found.",
     exportFileName: "friends-of-323-audit-log.csv"
@@ -331,6 +336,14 @@ async function initialize({ user, profile }) {
     }
   }
 
+  function applyAuditFilters(){
+    const value=id=>document.getElementById(id).value;
+    auditGrid.setRows(auditRows.filter(r=>{
+      const day=new Date(r.changed_at).toLocaleDateString('en-CA');
+      return (!value('audit-from')||day>=value('audit-from'))&&(!value('audit-to')||day<=value('audit-to'))&&(!value('audit-user')||r.changed_by_name===value('audit-user'))&&(!value('audit-activity')||r.activity===value('audit-activity'))&&(!value('audit-action')||r.action===value('audit-action'));
+    }));
+  }
+  for(const id of ['audit-from','audit-to','audit-user','audit-activity','audit-action'])document.getElementById(id).addEventListener('change',applyAuditFilters);
   async function loadAudit() {
     try {
       // The Audit tab can be opened directly, before the Users tab has loaded.
@@ -348,9 +361,17 @@ async function initialize({ user, profile }) {
       const names = new Map(users.map(item => [item.id, item.display_name || item.email]));
       auditRows = rows.map(row => ({
         ...row,
-        changed_by_name: names.get(row.changed_by) || null
+        changed_by_name: names.get(row.changed_by) || (row.changed_by ? "Unknown user" : "System"),
+        ...describeAudit(row,names),
+        audit_names:names
       }));
-      auditGrid.setRows(auditRows);
+      for(const [id,key] of [['audit-user','changed_by_name'],['audit-activity','activity']]){
+        const select=document.getElementById(id),previous=select.value;
+        select.replaceChildren(new Option(id==='audit-user'?'All users':'All activities',''));
+        for(const value of [...new Set(auditRows.map(r=>r[key]))].filter(Boolean).sort())select.add(new Option(value,value));
+        select.value=previous;
+      }
+      applyAuditFilters();
     } catch (error) {
       setNotice(notice, error.message, "error");
     }
@@ -508,6 +529,16 @@ function formatDateTime(value) {
   }).format(date);
 }
 
+function describeAudit(row,names){
+ const d={...row.old_data,...row.new_data};
+ const labels={purchase_order_items:'Purchase order items',order_items:'Customer order items',orders:'Customer orders',purchase_orders:'Purchase orders',user_profiles:'Portal users',scout_credit_transactions:'Scout credit transactions',paypal_checkouts:'PayPal payments',paypal_refunds:'PayPal refunds',paypal_pack_transfers:'Pack transfers'};
+ const activity=labels[row.table_name]||String(row.table_name||'Record').replaceAll('_',' ');
+ const record_label=[d.order_number||d.store_order_number||d.purchase_order_number,d.customer_name||d.product_name||d.display_name||d.name].filter(Boolean).join(' · ')||row.record_id;
+ const who=names.get(row.changed_by)||(row.changed_by?'Unknown user':'System');
+ const before=row.old_data?.quantity_received,after=row.new_data?.quantity_received;
+ const summary=before!=null&&after!=null&&before!==after?`${who} changed quantity received from ${before} to ${after}`:`${who} ${({INSERT:'added',UPDATE:'updated',DELETE:'deleted'})[row.action]||'changed'} ${activity.toLowerCase()}`;
+ return {activity,record_label,summary};
+}
 function renderChangeDetails(row) {
   const oldData = row.old_data || {};
   const newData = row.new_data || {};
@@ -522,9 +553,9 @@ function renderChangeDetails(row) {
   return `<div class="audit-change-list">${changes.map(key => `
     <div class="audit-change">
       <strong>${escapeHtml(key.replaceAll("_", " "))}</strong>
-      <span>${escapeHtml(formatAuditValue(oldData[key]))}</span>
+      <span>${escapeHtml(formatAuditValue(row.audit_names?.get(oldData[key]) || oldData[key]))}</span>
       <span aria-hidden="true">→</span>
-      <span>${escapeHtml(formatAuditValue(newData[key]))}</span>
+      <span>${escapeHtml(formatAuditValue(row.audit_names?.get(newData[key]) || newData[key]))}</span>
     </div>`).join("")}</div>`;
 }
 
