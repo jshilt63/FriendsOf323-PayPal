@@ -1,17 +1,22 @@
-import { paymentEnvironment, paypalAccessToken, response, staff } from '../lib/paypal.mjs';
+import { paymentEnvironment, paypalAccessToken, response, staff, db } from '../lib/paypal.mjs';
 
 export default async function handler(request) {
-  if (request.method !== 'POST') return response(405, { error: 'POST required.' });
+  if (!['GET','POST'].includes(request.method)) return response(405, { error: 'GET or POST required.' });
+  try { await staff(request); }
+  catch (error) { return response([401,403].includes(error.status) ? error.status : 503, { error: 'Staff authorization required.' }); }
+  const environment = process.env.PAYPAL_ENV || 'sandbox';
+  const status = { environment: ['sandbox','live'].includes(environment) ? environment : 'invalid', client_id_configured: !!process.env.PAYPAL_CLIENT_ID, client_secret_configured: !!process.env.PAYPAL_CLIENT_SECRET, webhook_configured: !!process.env.PAYPAL_WEBHOOK_ID, live_enabled: environment === 'live' && process.env.PAYPAL_ENABLE_LIVE === 'true', database_ready: false, authenticated: null };
   try {
-    await staff(request);
-  } catch (error) {
-    return response([401,403].includes(error.status) ? error.status : 503, { error: 'Staff authorization required.' });
+    await db('/rest/v1/paypal_checkouts?select=id&limit=0');
+    await db('/rest/v1/paypal_webhook_events?select=id&limit=0');
+    status.database_ready = true;
+  } catch {}
+  if (request.method === 'POST') {
+    try {
+      if (paymentEnvironment() !== 'sandbox') return response(403, {...status, error:'Sandbox only.'});
+      await paypalAccessToken();
+      status.authenticated = true;
+    } catch { return response(503, {...status, authenticated:false, error:'Sandbox authentication failed. Check Netlify credentials.'}); }
   }
-  try {
-    if (paymentEnvironment() !== 'sandbox') return response(403, { error: 'Sandbox only.' });
-    await paypalAccessToken();
-    return response(200, { authenticated: true, environment: 'sandbox' });
-  } catch {
-    return response(503, { authenticated: false, error: 'Sandbox authentication failed. Check Netlify credentials.' });
-  }
+  return response(200,status);
 }
