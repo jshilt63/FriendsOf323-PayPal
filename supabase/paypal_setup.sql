@@ -10,7 +10,7 @@ create table if not exists public.paypal_checkouts (
  paypal_order_id text, capture_id text,
  amount numeric(12,2) not null check(amount>0), currency text not null default 'USD' check(currency='USD'),
  fee_amount numeric(12,2) check(fee_amount>=0), refunded_amount numeric(12,2) not null default 0 check(refunded_amount>=0 and refunded_amount<=amount),
- status text not null default 'created' check(status in ('created','completed','partially_refunded','refunded')),
+ status text not null default 'created' check(status in ('created','pending','declined','cancelled','expired','completed','partially_refunded','refunded')),
  payload jsonb not null, created_at timestamptz not null default now(), completed_at timestamptz,
  unique(environment,request_key), unique(environment,paypal_order_id), unique(environment,capture_id),
  check(environment<>'sandbox' or order_id is null)
