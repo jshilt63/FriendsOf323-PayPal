@@ -15,10 +15,22 @@
       <h1>Your Coffee Is Not Paid Yet</h1>
       <p>No coffee will be ordered from the roaster until payment is completed.</p>
       <p class="payment-result-note">
-        Your Friends of 323 order remains in Awaiting Payment status.
+        Your payment was not completed. Return to the store to start a new checkout.
       </p>
       <a class="checkout-primary-link" href="store.html">Return to the Store</a>
     </section>
   </main>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const checkout_id = params.get('checkout'), state = params.get('state');
+    if (checkout_id && state) {
+      try {
+        await fetch('/.netlify/functions/paypal-cancel', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({checkout_id,state}), keepalive: true
+        });
+      } catch {}
+    }
+  </script>
 </body>
 </html>
