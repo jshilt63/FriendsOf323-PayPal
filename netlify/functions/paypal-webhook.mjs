@@ -20,6 +20,23 @@ export default async request => {
         const rows=await db(`/rest/v1/paypal_checkouts?paypal_order_id=eq.${encodeURIComponent(id)}&environment=eq.${environment}&limit=1`);
         if(rows?.[0]) await reconcileCapture(rows[0],await paypal(`/v2/checkout/orders/${encodeURIComponent(id)}`));
       }
+    } else if(['PAYMENT.CAPTURE.PENDING','PAYMENT.CAPTURE.DENIED','PAYMENT.CAPTURE.DECLINED'].includes(event.event_type)) {
+      const id=event.resource?.supplementary_data?.related_ids?.order_id;
+      if(!id) return response(409,{error:'Capture event has no order reference.'});
+      const rows=await db(`/rest/v1/paypal_checkouts?paypal_order_id=eq.${encodeURIComponent(id)}&environment=eq.${environment}&limit=1`);
+      if(rows?.[0]) {
+        const row=rows[0];
+        const order=await paypal(`/v2/checkout/orders/${encodeURIComponent(id)}`);
+        const unit=order.purchase_units?.[0];
+        if(order.id!==row.paypal_order_id || order.purchase_units?.length!==1 || unit?.custom_id!==row.id) return response(409,{error:'Capture event does not match checkout.'});
+        const capture=unit.payments?.captures?.find(c=>c.id===event.resource?.id);
+        if(!capture || capture.amount?.currency_code!==row.currency || Number(capture.amount?.value)!==Number(row.amount)) return response(409,{error:'Capture event amount or reference does not match checkout.'});
+        if(capture.status==='COMPLETED') await reconcileCapture(row,order);
+        else if(['PENDING','DECLINED','DENIED','FAILED'].includes(capture.status)) {
+          const status=capture.status==='PENDING'?'pending':'declined';
+          await db(`/rest/v1/paypal_checkouts?id=eq.${row.id}&environment=eq.${environment}&status=in.(created,pending,declined,cancelled,expired)&capture_id=is.null`,{method:'PATCH',body:{status}});
+        }
+      }
     } else if(event.event_type==='PAYMENT.CAPTURE.REFUNDED') {
       const resource=event.resource || {};
       const captureId=resource.supplementary_data?.related_ids?.capture_id || resource.links?.find(link=>link.rel==='up')?.href?.match(/\/captures\/([A-Z0-9]+)(?:\/|$)/)?.[1];
