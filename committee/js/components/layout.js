@@ -64,7 +64,7 @@ function renderSectionTabs(section, role) {
       if (section === "Administration" && target.pathname.endsWith("administration.html") && currentPath.endsWith("administration.html")) {
         active = (target.searchParams.get("tab") || "users") === currentTab;
       }
-      return `<a href="${url}" ${active ? 'aria-current="page"' : ""}>${label}</a>`;
+      return `${section === "Administration" && label === "PayPal Configuration" ? '<span aria-hidden="true" style="flex-basis:100%;height:0"></span>' : ""}<a href="${url}" ${active ? 'aria-current="page"' : ""}>${label}</a>`;
     }).join("")}
   </nav>`;
 }
