@@ -24,6 +24,10 @@ const sectionTabs = {
     ["Fundraising", "/committee/fundraising.html"],
     ["Transfers", "/committee/transfers.html"]
   ],
+  "Bean Counter": [
+    ["Treasury", "/committee/treasury.html"],
+    ["PayPal Financial Dashboard", "/committee/paypal-financial.html"]
+  ],
   Administration: [
     ["Users", "/committee/administration.html?tab=users"],
     ["Drivers", "/committee/administration.html?tab=drivers"],
@@ -49,12 +53,12 @@ function sectionForPage(pageTitle) {
   return "Dashboard";
 }
 
-function renderSectionTabs(section) {
-  if (section === "Dashboard" || section === "Bean Counter") return "";
+function renderSectionTabs(section, role) {
+  if (section === "Dashboard") return "";
   const currentPath = window.location.pathname;
   const currentTab = new URLSearchParams(window.location.search).get("tab") || "users";
   return `<nav class="section-tabs" aria-label="${section} sections">
-    ${sectionTabs[section].map(([label, url]) => {
+    ${sectionTabs[section].filter(([label]) => label !== "PayPal Financial Dashboard" || ["coffee_bean","treasurer"].includes(role)).map(([label, url]) => {
       const target = new URL(url, window.location.origin);
       let active = target.pathname === currentPath;
       if (section === "Administration" && target.pathname.endsWith("administration.html") && currentPath.endsWith("administration.html")) {
@@ -68,7 +72,7 @@ function renderSectionTabs(section) {
 export function renderPortalLayout({ profile, user, pageTitle = "Dashboard" }) {
   const app = document.querySelector("#portal-app");
   const role = profile.role;
-  const activeSection = sectionForPage(pageTitle);
+  const activeSection = pageTitle === "PayPal Financial Dashboard" && role === "treasurer" ? "Bean Counter" : sectionForPage(pageTitle);
 
   app.innerHTML = `
     <aside class="portal-sidebar" id="portal-sidebar">
@@ -114,7 +118,7 @@ export function renderPortalLayout({ profile, user, pageTitle = "Dashboard" }) {
         </div>
       </header>
       <main class="portal-content">
-        ${renderSectionTabs(activeSection)}
+        ${renderSectionTabs(activeSection, role)}
         <div id="portal-content"></div>
       </main>
     </div>`;
