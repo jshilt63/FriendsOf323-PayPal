@@ -33,6 +33,7 @@ const sectionTabs = {
     ["Bank Deposits", "/committee/administration.html?tab=funds"],
     ["Products", "/committee/products.html"],
     ["Reports", "/committee/reports.html"],
+    ["PayPal Configuration", "/committee/administration.html?tab=paypal-config"],
     ["PayPal Payments", "/committee/paypal-payments.html"],
     ["Audit", "/committee/administration.html?tab=audit"]
   ]
