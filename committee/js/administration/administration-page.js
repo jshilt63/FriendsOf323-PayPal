@@ -1,3 +1,4 @@
+import { supabase } from "../../assets/supabase-client.js";
 import { requirePortalUser } from "../../assets/auth-common.js";
 import { renderPortalLayout, escapeHtml } from "../components/layout.js?v=1.9.32";
 import { DataGrid } from "../components/data-grid.js";
@@ -39,6 +40,13 @@ async function initialize({ user, profile }) {
     ${storeNoticePanelMarkup()}
     ${roasterPanelMarkup()}
     ${fundsPanelMarkup()}
+    <section id="paypal-config-panel" class="admin-panel" hidden>
+      <h2>PayPal Configuration</h2>
+      <p>Read-only diagnostics. No orders, payments or refunds are created.</p>
+      <dl id="paypal-config-status" aria-live="polite">Loading configuration…</dl>
+      <button class="portal-button" id="paypal-test-connection" type="button">Test PayPal Connection</button>
+      <p id="paypal-test-result" role="status"></p>
+    </section>
 
     <section id="audit-panel" class="admin-panel" hidden>
       <div class="audit-toolbar">
@@ -141,7 +149,7 @@ async function initialize({ user, profile }) {
   });
 
   const activeAdminTab = new URLSearchParams(window.location.search).get("tab") || "users";
-  const validAdminTabs = ["users", "drivers", "shipping", "store-notice", "roaster", "funds", "audit"];
+  const validAdminTabs = ["users", "drivers", "shipping", "store-notice", "roaster", "funds", "paypal-config", "audit"];
   const tab = validAdminTabs.includes(activeAdminTab) ? activeAdminTab : "users";
   document.querySelector("#users-panel").hidden = tab !== "users";
   document.querySelector("#drivers-panel").hidden = tab !== "drivers";
@@ -149,6 +157,8 @@ async function initialize({ user, profile }) {
   document.querySelector("#store-notice-panel").hidden = tab !== "store-notice";
   document.querySelector("#roaster-panel").hidden = tab !== "roaster";
   document.querySelector("#funds-panel").hidden = tab !== "funds";
+  document.querySelector("#paypal-config-panel").hidden = tab !== "paypal-config";
+  if (tab === "paypal-config") initializePaypalConfiguration();
   document.querySelector("#audit-panel").hidden = tab !== "audit";
   document.querySelector("#invite-user").hidden = tab !== "users";
 
@@ -523,4 +533,35 @@ function formatAuditValue(value) {
   if (value === null) return "None";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+async function initializePaypalConfiguration() {
+  const status = document.querySelector("#paypal-config-status");
+  const button = document.querySelector("#paypal-test-connection");
+  const result = document.querySelector("#paypal-test-result");
+  async function check(method) {
+    button.disabled = true;
+    result.textContent = method === "POST" ? "Testing connection…" : "";
+    try {
+      const {data,error} = await supabase.auth.getSession();
+      if (error || !data.session?.access_token) throw new Error("Sign in again.");
+      const res = await fetch("/.netlify/functions/paypal-auth-check", {method, headers:{Authorization:"Bearer "+data.session.access_token},cache:"no-store"});
+      const info = await res.json();
+      if (info.environment) {
+        const configured = v => v ? "Configured" : "Not configured";
+        const rows = [["Environment",info.environment],["Client ID",configured(info.client_id_configured)],["Client Secret",configured(info.client_secret_configured)],["API connection",info.authenticated === true ? "Connected" : info.authenticated === false ? "Failed" : "Not tested"],["Webhook ID",configured(info.webhook_configured)],["Database tables",info.database_ready ? "Accessible" : "Not verified"],["Live payments",info.live_enabled ? "Enabled" : "Disabled"]];
+        status.replaceChildren();
+        for (const [label,value] of rows) {
+          const dt=document.createElement("dt");dt.textContent=label;dt.style.fontWeight="600";
+          const dd=document.createElement("dd");dd.textContent=value;dd.style.margin="0 0 12px";
+          status.append(dt,dd);
+        }
+      }
+      if (!res.ok) throw new Error(info.error || "Configuration check failed.");
+      if (method === "POST") result.textContent = "PayPal sandbox authentication successful.";
+    } catch(error) { result.textContent = error.message; }
+    finally { button.disabled=false; }
+  }
+  button.addEventListener("click",()=>check("POST"));
+  await check("GET");
 }
