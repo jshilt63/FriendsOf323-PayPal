@@ -543,8 +543,11 @@ function splitAllEvenly() {
     const ids = Array.from(selectedScoutIds);
     if (!ids.length) return;
 
+    let offset = 0;
     productCartItems().forEach(({ item, key }) => {
-        allocations[key] = evenSplit(Number(item.quantity), ids);
+        const rotated = ids.slice(offset).concat(ids.slice(0, offset));
+        allocations[key] = evenSplit(Number(item.quantity), rotated);
+        offset = (offset + Number(item.quantity)) % ids.length;
     });
 
     renderAllocations();
@@ -753,8 +756,9 @@ function checkoutProcessingSupportAmount() {
     const subtotal = cart.filter(item => item.type === "product")
         .reduce((sum, item) => sum + Number(item.unitPrice) * Number(item.quantity), 0);
     if (subtotal <= 0) return 0;
-    const customerTotal = (subtotal + 0.49) / (1 - 0.0349);
-    return Math.ceil(((customerTotal - subtotal - Number.EPSILON) * 100)) / 100;
+    const base = subtotal + selectedShippingAmount();
+    const customerTotal = (base + 0.49) / (1 - 0.0349);
+    return Math.ceil(((customerTotal - base - Number.EPSILON) * 100)) / 100;
 }
 
 function setCheckoutProcessingSupport(included) {
@@ -771,6 +775,12 @@ function setCheckoutProcessingSupport(included) {
 }
 
 function buildReview() {
+    const contribution = cart.find(item => item.type === 'processing');
+    if (contribution) {
+        contribution.unitPrice = checkoutProcessingSupportAmount();
+        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+        renderCartReview();
+    }
     const form = document.querySelector("#customer-scout-form");
     const customer = Object.fromEntries(new FormData(form).entries());
     const review = document.querySelector("#final-review-content");
@@ -925,7 +935,7 @@ function buildReview() {
                         aria-describedby="checkout-processing-support-note">
                     <span><strong>Yes, add ${money(checkoutProcessingSupportAmount())} as an optional online order/handling fee</strong></span>
                 </label>
-                <p id="checkout-processing-support-note">Optional. You may add or remove this online order/handling fee. It is calculated using 3.49% + $0.49, including the percentage charged on the extra amount.</p>
+                <p id="checkout-processing-support-note">Optional. You may add or remove this online order/handling fee. It is calculated using 3.49% + $0.49, including shipping and the percentage charged on the extra amount.</p>
             </div>` : ""}
 
             <p id="cash-payment-note" class="payment-method-note" ${selectedPaymentMethod() === PAYMENT_METHOD_CASH ? "" : "hidden"}>
