@@ -738,7 +738,7 @@ export default async (request) => {
   const processingCost = paymentMethod === "cash"
     ? 0
     : requestedProcessingCost > 0
-      ? calculateProcessingSupport(coffeeSubtotal)
+      ? calculateProcessingSupport(coffeeSubtotal + shippingAmount)
       : 0;
 
   if (paymentMethod === "online") {
