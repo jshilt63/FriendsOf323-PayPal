@@ -42,6 +42,14 @@ export const FundraisingService = {
     return Math.max(0, depositRows.reduce((sum,row) => sum + Number(row.amount),0)
       - allocationRows.filter(row => active.has(row.payout_id)).reduce((sum,row) => sum + Number(row.amount),0));
   },
+  async paypalDepositAvailability() {
+    const {data:{session}}=await supabase.auth.getSession();
+    if(!session?.access_token)throw new Error("Please sign in again.");
+    const res=await fetch("/.netlify/functions/paypal-record-pack-transfer",{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store"});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!Number.isFinite(Number(data.available_deposits)))throw new Error(data.error||"Deposit balance unavailable.");
+    return data;
+  },
   async payoutReport(payoutId) {
     return unwrap(await supabase.from("credit_payout_report").select("*").eq("payout_id",payoutId).order("scout_last_name").order("scout_first_name"));
   },
