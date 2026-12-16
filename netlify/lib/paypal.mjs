@@ -87,6 +87,8 @@ export async function createPaypalCheckout({request, requestKey, fingerprintPayl
   }
   if (!row || row.fingerprint !== fingerprint) fail('This checkout request was already used for a different cart.', 409);
   if (['completed','refunded','partially_refunded'].includes(row.status)) fail('This checkout already has a payment. Review its payment record instead of paying again.', 409);
+  if (['expired','cancelled','declined'].includes(row.status)) fail('This checkout attempt is closed. Start a new checkout.', 409);
+  if (row.status !== 'created') fail('This checkout is awaiting payment verification. Do not start another payment.', 409);
   if (Date.now() - Date.parse(row.created_at) > 3 * 60 * 60 * 1000) fail('This checkout attempt expired. Clear the checkout attempt and try again.', 409);
   if (environment === 'live' && !row.order_id) row = await db('/rest/v1/rpc/prepare_paypal_live_order', {method: 'POST', body: {p_checkout_id: row.id}});
   const origin = new URL(request.url).origin;
