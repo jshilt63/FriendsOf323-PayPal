@@ -135,9 +135,19 @@ declare c public.paypal_checkouts%rowtype;v_total numeric;existing public.paypal
  end if;
  return to_jsonb(c);
 end $$;
+alter table public.paypal_pack_transfers add column if not exists bank_offset_amount numeric(12,2), add column if not exists paypal_amount numeric(12,2);
+create table if not exists public.paypal_pack_deposit_allocations (
+ transfer_id uuid not null references public.paypal_pack_transfers(id),
+ deposit_id uuid not null references public.pack_bank_deposits(id),
+ amount numeric(12,2) not null check(amount>0),
+ primary key(transfer_id,deposit_id)
+);
+alter table public.paypal_pack_deposit_allocations enable row level security;
+revoke all on public.paypal_pack_deposit_allocations from public,anon,authenticated;
+grant select,insert on public.paypal_pack_deposit_allocations to service_role;
 create or replace function public.record_paypal_pack_transfer(p_request_key uuid,p_created_by uuid,p_source text,p_reference text,p_purpose text,p_date date,p_lines jsonb)
 returns jsonb language plpgsql security invoker set search_path='' as $$
-declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail numeric;total numeric:=0;tid uuid;begin
+declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail numeric;total numeric:=0;tid uuid; d record; remaining numeric; used numeric; offset_total numeric:=0;begin
  if not exists(select 1 from public.user_profiles where id=p_created_by and is_active and role::text='coffee_bean')then raise exception 'Coffee Bean access required.';end if;
  if p_request_key is null or p_source not in ('paypal','bank') or nullif(btrim(p_reference),'')is null or nullif(btrim(p_purpose),'')is null or p_date is null then raise exception 'Transfer details are required.';end if;
  perform pg_advisory_xact_lock(hashtextextended(p_request_key::text,0));
@@ -154,8 +164,15 @@ declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail 
   select coalesce(available_credit,0)into avail from public.scout_summary where scout_id=sid;
   if a>coalesce(avail,0) then raise exception 'Amount exceeds available Scout credit.';end if;total:=total+a;
  end loop;
+ perform 1 from public.pack_bank_deposits order by id for update;
+ remaining:=total;
  insert into public.paypal_pack_transfers(request_key,source,reference,purpose,amount,transfer_date,created_by)
  values(p_request_key,p_source,btrim(p_reference),btrim(p_purpose),total,p_date,p_created_by)returning * into t;
+ for d in select b.id, greatest(0,b.amount-coalesce((select sum(a.amount) from public.pack_bank_deposit_allocations a join public.credit_payouts p on p.id=a.payout_id where a.deposit_id=b.id and p.status in ('draft','submitted','paid')),0)-coalesce((select sum(a.amount) from public.paypal_pack_deposit_allocations a where a.deposit_id=b.id),0)) as available from public.pack_bank_deposits b order by b.deposited_at,b.id loop
+  used:=least(remaining,d.available); if used>0 then insert into public.paypal_pack_deposit_allocations(transfer_id,deposit_id,amount) values(t.id,d.id,used); remaining:=remaining-used;offset_total:=offset_total+used;end if;exit when remaining=0;
+ end loop;
+ if p_source='bank' and remaining>0 then raise exception 'Insufficient available bank deposits.';end if;
+ update public.paypal_pack_transfers set bank_offset_amount=offset_total,paypal_amount=remaining where id=t.id returning * into t;
  for l in select value from jsonb_array_elements(p_lines)loop
   sid:=(l->>'scout_id')::uuid;a:=(l->>'amount')::numeric;
   insert into public.scout_credit_transactions(scout_id,transaction_type,amount,transaction_date,purpose,reference_number,notes,created_by,updated_by)
