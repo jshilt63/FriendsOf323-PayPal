@@ -4,6 +4,8 @@ const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
 
 exports.handler = async event => {
   const headers = {"Content-Type":"application/json","Cache-Control":"no-store"};
+  if (process.env.STRIPE_LEGACY_PROCESSING_ENABLED !== "true") return response(410,{error:"Stripe processing is retired on this deployment."},headers);
+
   if (event.httpMethod !== "POST") return response(405,{error:"Method not allowed."},headers);
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !STRIPE_SECRET_KEY) return response(500,{error:"Payout configuration is incomplete."},headers);
   let draft = null, stripePayout = null;
