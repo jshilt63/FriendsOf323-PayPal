@@ -1,3 +1,4 @@
+import { supabase } from "../../assets/supabase-client.js";
 import { requirePortalUser } from "../../assets/auth-common.js";
 import { renderPortalLayout, escapeHtml } from "../components/layout.js?v=1.9.32";
 import { PurchaseOrdersService } from "../services/purchase-orders-service.js";
@@ -23,6 +24,7 @@ async function initialize({ user, profile }) {
     ${manualLineDialog()}
     ${submitDialog()}
     ${exceptionDialog()}
+    <dialog class="portal-dialog" id="roaster-payment-dialog"><form class="dialog-card" id="roaster-payment-form"><h2>Record Roaster Payment</h2><p>Record an already completed payment. No money will be transferred.</p><div class="form-grid"><label class="form-field">Payment date<input name="payment_date" type="date" required></label><label class="form-field">Amount paid<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="form-field">Payment method<select name="payment_method"><option value="paypal_debit_card">PayPal Debit Card</option><option value="other">Other</option></select></label><label class="form-field">Reference<input name="reference"></label><label class="form-field form-field--full">Notes<textarea name="notes"></textarea></label></div><p id="roaster-payment-notice" role="status"></p><div class="dialog-actions"><button type="button" class="portal-button portal-button--secondary" id="cancel-roaster-payment">Cancel</button><button class="portal-button" type="submit">Record Payment</button></div></form></dialog>
     <div id="delivery-print-area"></div>
   `;
 
@@ -85,6 +87,7 @@ async function initialize({ user, profile }) {
 
       </section>
 
+      ${['coffee_bean','treasurer'].includes(profile.role)&&['submitted','partially_received','received'].includes(order.status)?'<section class="panel" id="roaster-payment-panel"><h2>Roaster Payment</h2><p>Loading payment status…</p></section>':''}
       ${order.notes ? `<section class="panel purchase-order-notes"><h2>Notes</h2><p>${escapeHtml(order.notes)}</p></section>` : ""}
 
       <section class="panel purchase-order-summary-panel">
@@ -145,6 +148,7 @@ async function initialize({ user, profile }) {
       </section>
     `;
 
+    loadRoasterPayment(allCost);
     document.querySelector("#print-purchase-order")?.addEventListener("click", () => {
       document.body.classList.remove("printing-delivery-sheets");
       document.body.classList.add("printing-purchase-order");
@@ -167,6 +171,26 @@ async function initialize({ user, profile }) {
     });
   }
 
+  async function paymentRequest(method,body){
+    const {data:{session}}=await supabase.auth.getSession();
+    const res=await fetch('/.netlify/functions/record-roaster-payment?id='+encodeURIComponent(id),{method,headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+    const data=await res.json();if(!res.ok)throw Error(data.error);return data;
+  }
+  async function loadRoasterPayment(cost){
+    const panel=document.querySelector('#roaster-payment-panel');if(!panel)return;
+    try{
+      const data=await paymentRequest('GET');const p=data.payment;
+      panel.innerHTML='<h2>Roaster Payment</h2>'+ (p?'<p><strong>Payment recorded:</strong> '+money(p.amount)+' · '+escapeHtml(p.payment_date)+' · '+(p.payment_method==='paypal_debit_card'?'PayPal Debit Card':'Other')+'</p><p>'+escapeHtml(p.reference||'')+' '+escapeHtml(p.notes||'')+'</p>':'<p>No manual payment recorded.</p>')+(!p&&canManage?'<button class="portal-button" id="record-roaster-payment">Record Roaster Payment</button>':'');
+      panel.querySelector('#record-roaster-payment')?.addEventListener('click',()=>{
+        const dialog=document.querySelector('#roaster-payment-dialog'),form=dialog.querySelector('form');form.reset();form.elements.amount.value=Number(cost).toFixed(2);const now=new Date();form.elements.payment_date.value=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);document.querySelector('#roaster-payment-notice').textContent=data.environment==='sandbox'?'Sandbox preview — no real payment can be saved.':'';form.querySelector('[type=submit]').disabled=data.environment==='sandbox';dialog.showModal();
+      });
+    }catch(error){panel.textContent=error.message;}
+  }
+  document.querySelector('#cancel-roaster-payment').onclick=()=>document.querySelector('#roaster-payment-dialog').close();
+  document.querySelector('#roaster-payment-form').onsubmit=async event=>{
+    event.preventDefault();const form=event.currentTarget,button=form.querySelector('[type=submit]');button.disabled=true;
+    try{await paymentRequest('POST',{...Object.fromEntries(new FormData(form)),purchase_order_id:id});document.querySelector('#roaster-payment-dialog').close();await load();}catch(error){document.querySelector('#roaster-payment-notice').textContent=error.message;}finally{button.disabled=false;}
+  };
   function openManualDialog() {
     const dialog = document.querySelector("#manual-po-line-dialog");
     const form = dialog.querySelector("form");
