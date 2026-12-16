@@ -8,6 +8,8 @@ exports.handler = async function handler(event) {
     "Content-Type": "application/json",
     "Cache-Control": "no-store"
   };
+  if (process.env.STRIPE_LEGACY_PROCESSING_ENABLED !== "true") return response(410,{error:"Stripe processing is retired on this deployment."},headers);
+
 
   if (event.httpMethod !== "POST") {
     return response(405, { error: "Method not allowed." }, headers);
