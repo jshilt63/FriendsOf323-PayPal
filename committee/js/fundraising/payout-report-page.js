@@ -19,8 +19,8 @@ async function initialize({user,profile}){
       <div class="treasurer-report-header"><div><div class="section-eyebrow">Friends of 323</div><h1>Scout Credit Transfer Report</h1></div><div class="report-transfer-number">${escapeHtml(p.payout_number)}</div></div>
       <div class="report-summary-grid">
         <div><span>Purpose</span><strong>${escapeHtml(p.purpose)}</strong></div>
-        <div><span>Total Payout</span><strong>${money(p.total_amount)}</strong></div>
-        ${isPaypal?`<div><span>Source</span><strong>${escapeHtml(p.source)}</strong></div><div><span>Completed Transfer Date</span><strong>${formatDate(p.transfer_date)}</strong></div>`:`<div><span>Already in Pack Checking</span><strong>${money(p.bank_offset_amount)}</strong></div><div><span>Historical Stripe Amount</span><strong>${money(p.stripe_amount)}</strong></div>`}
+        <div><span>Total Scout Credits Applied</span><strong>${money(p.total_amount)}</strong></div>
+        ${isPaypal?`<div><span>Direct Bank Deposits Applied</span><strong>${p.bank_offset_amount==null?"Not recorded":money(p.bank_offset_amount)}</strong></div><div><span>Funds Transferred from PayPal</span><strong>${p.paypal_amount==null?"Not recorded":money(p.paypal_amount)}</strong></div><div><span>Source</span><strong>${escapeHtml(p.source==="bank"?"Direct bank deposits":Number(p.bank_offset_amount)>0?"PayPal and direct bank deposits":"PayPal")}</strong></div><div><span>Completed Transfer Date</span><strong>${formatDate(p.transfer_date)}</strong></div>`:`<div><span>Already in Pack Checking</span><strong>${money(p.bank_offset_amount)}</strong></div><div><span>Historical Stripe Amount</span><strong>${money(p.stripe_amount)}</strong></div>`}
         <div><span>Status</span><strong>${escapeHtml(statusLabel(p.status))}</strong></div>
         <div><span>Created</span><strong>${formatDate(p.created_at)}</strong></div>
         ${isPaypal?"":`<div><span>Expected / Arrival</span><strong>${p.stripe_arrival_date?formatDate(p.stripe_arrival_date):'—'}</strong></div><div><span>Historical Stripe Payout ID</span><strong class="report-small">${escapeHtml(p.stripe_payout_id||'—')}</strong></div>`}
