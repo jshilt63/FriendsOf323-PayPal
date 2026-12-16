@@ -1,9 +1,20 @@
 import {notifyTransfer} from '../lib/transfer-notifications.mjs';
 import {staff, db, response, uuid, cents, fail, paymentEnvironment} from '../lib/paypal.mjs';
 export default async request=>{
- if(request.method!=='POST')return response(405,{error:'Method not allowed.'});
+ if(!['GET','POST'].includes(request.method))return response(405,{error:'Method not allowed.'});
  try{
   const user=await staff(request);
+  if(request.method==='GET'){
+   const [deposits,legacy,payouts,used]=await Promise.all([
+    db('/rest/v1/pack_bank_deposits?select=id,amount'),
+    db('/rest/v1/pack_bank_deposit_allocations?select=deposit_id,payout_id,amount'),
+    db('/rest/v1/credit_payouts?select=id,status'),
+    db('/rest/v1/paypal_pack_deposit_allocations?select=deposit_id,amount')
+   ]);
+   const active=new Set(payouts.filter(p=>['draft','submitted','paid'].includes(p.status)).map(p=>p.id));
+   const available=deposits.reduce((sum,d)=>sum+Math.max(0,cents(d.amount)-legacy.filter(a=>a.deposit_id===d.id&&active.has(a.payout_id)).reduce((n,a)=>n+cents(a.amount),0)-used.filter(a=>a.deposit_id===d.id).reduce((n,a)=>n+cents(a.amount),0)),0);
+   return response(200,{available_deposits:available/100,environment:paymentEnvironment()});
+  }
   if(paymentEnvironment()!=='live')fail('Pack transfers affect real Scout credits and are disabled in Sandbox.',409);
   const body=await request.json();
   if(!uuid(body.request_key)||!['paypal','bank'].includes(body.source)||!String(body.reference||'').trim()||!String(body.purpose||'').trim()||!/^\d{4}-\d{2}-\d{2}$/.test(body.transfer_date||''))fail('Complete the transfer details.');
