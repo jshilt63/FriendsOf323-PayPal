@@ -145,14 +145,16 @@ create table if not exists public.paypal_pack_deposit_allocations (
 alter table public.paypal_pack_deposit_allocations enable row level security;
 revoke all on public.paypal_pack_deposit_allocations from public,anon,authenticated;
 grant select,insert on public.paypal_pack_deposit_allocations to service_role;
-create or replace function public.record_paypal_pack_transfer(p_request_key uuid,p_created_by uuid,p_source text,p_reference text,p_purpose text,p_date date,p_lines jsonb)
+drop function if exists public.record_paypal_pack_transfer(uuid,uuid,text,text,text,date,jsonb);
+create or replace function public.record_paypal_pack_transfer(p_request_key uuid,p_created_by uuid,p_source text,p_reference text,p_purpose text,p_date date,p_lines jsonb,p_expected_bank_offset numeric,p_expected_paypal_amount numeric)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail numeric;total numeric:=0;tid uuid; d record; remaining numeric; used numeric; offset_total numeric:=0;begin
  if not exists(select 1 from public.user_profiles where id=p_created_by and is_active and role::text='coffee_bean')then raise exception 'Coffee Bean access required.';end if;
  if p_request_key is null or p_source not in ('paypal','bank') or nullif(btrim(p_reference),'')is null or nullif(btrim(p_purpose),'')is null or p_date is null then raise exception 'Transfer details are required.';end if;
  perform pg_advisory_xact_lock(hashtextextended(p_request_key::text,0));
  select * into t from public.paypal_pack_transfers where request_key=p_request_key;
- if found then return to_jsonb(t);end if;
+ if p_expected_bank_offset is null or p_expected_paypal_amount is null or p_expected_bank_offset<0 or p_expected_paypal_amount<0 or p_expected_bank_offset<>round(p_expected_bank_offset,2) or p_expected_paypal_amount<>round(p_expected_paypal_amount,2) then raise exception 'Confirmed funding amounts required.';end if;
+ if found then if t.bank_offset_amount is distinct from p_expected_bank_offset or t.paypal_amount is distinct from p_expected_paypal_amount or t.created_by is distinct from p_created_by or t.source is distinct from p_source or t.reference is distinct from btrim(p_reference) or t.purpose is distinct from btrim(p_purpose) or t.transfer_date is distinct from p_date or (select jsonb_agg(jsonb_build_object('scout_id',scout_id,'amount',amount) order by scout_id) from public.paypal_pack_transfer_lines where transfer_id=t.id) is distinct from (select jsonb_agg(jsonb_build_object('scout_id',(x->>'scout_id')::uuid,'amount',(x->>'amount')::numeric) order by (x->>'scout_id')::uuid) from jsonb_array_elements(p_lines)x) then raise exception 'Transfer request already used with different details.';end if;return to_jsonb(t);end if;
  if jsonb_typeof(p_lines) is distinct from 'array' or jsonb_array_length(p_lines)<1 then raise exception 'Select Scout credits.';end if;
  if (select count(*) from jsonb_array_elements(p_lines))<>(select count(distinct x->>'scout_id')from jsonb_array_elements(p_lines)x) then raise exception 'Duplicate Scout lines.';end if;
  -- Lock in a stable order; uses the same scout locks as legacy payouts.
@@ -171,6 +173,7 @@ declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail 
  for d in select b.id, greatest(0,b.amount-coalesce((select sum(a.amount) from public.pack_bank_deposit_allocations a join public.credit_payouts p on p.id=a.payout_id where a.deposit_id=b.id and p.status in ('draft','submitted','paid')),0)-coalesce((select sum(a.amount) from public.paypal_pack_deposit_allocations a where a.deposit_id=b.id),0)) as available from public.pack_bank_deposits b order by b.deposited_at,b.id loop
   used:=least(remaining,d.available); if used>0 then insert into public.paypal_pack_deposit_allocations(transfer_id,deposit_id,amount) values(t.id,d.id,used); remaining:=remaining-used;offset_total:=offset_total+used;end if;exit when remaining=0;
  end loop;
+ if offset_total<>p_expected_bank_offset or remaining<>p_expected_paypal_amount or p_source is distinct from (case when remaining=0 then 'bank' else 'paypal' end) then raise exception 'Confirmed funding amounts changed. Refresh the transfer and reconcile before recording.' using errcode='P0001';end if;
  if p_source='bank' and remaining>0 then raise exception 'Insufficient available bank deposits.';end if;
  update public.paypal_pack_transfers set bank_offset_amount=offset_total,paypal_amount=remaining where id=t.id returning * into t;
  for l in select value from jsonb_array_elements(p_lines)loop
@@ -181,8 +184,8 @@ declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail 
  end loop;
  return to_jsonb(t);
 end $$;
-revoke all on function public.prepare_paypal_live_order(uuid),public.complete_paypal_checkout(uuid,text,text,numeric,text,numeric),public.record_paypal_refund(uuid,text,numeric,text,text,uuid),public.record_paypal_pack_transfer(uuid,uuid,text,text,text,date,jsonb) from public,anon,authenticated;
-grant execute on function public.prepare_paypal_live_order(uuid),public.complete_paypal_checkout(uuid,text,text,numeric,text,numeric),public.record_paypal_refund(uuid,text,numeric,text,text,uuid),public.record_paypal_pack_transfer(uuid,uuid,text,text,text,date,jsonb) to service_role;
+revoke all on function public.prepare_paypal_live_order(uuid),public.complete_paypal_checkout(uuid,text,text,numeric,text,numeric),public.record_paypal_refund(uuid,text,numeric,text,text,uuid),public.record_paypal_pack_transfer(uuid,uuid,text,text,text,date,jsonb,numeric,numeric) from public,anon,authenticated;
+grant execute on function public.prepare_paypal_live_order(uuid),public.complete_paypal_checkout(uuid,text,text,numeric,text,numeric),public.record_paypal_refund(uuid,text,numeric,text,text,uuid),public.record_paypal_pack_transfer(uuid,uuid,text,text,text,date,jsonb,numeric,numeric) to service_role;
 commit;
 -- Verification (no mutations):
 select relname,relrowsecurity from pg_class where relname in ('paypal_checkouts','paypal_refunds','paypal_webhook_events','paypal_pack_transfers','paypal_pack_transfer_lines');
