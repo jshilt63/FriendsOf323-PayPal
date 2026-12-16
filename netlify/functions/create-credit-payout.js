@@ -8,6 +8,8 @@ const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
 
 exports.handler = async function handler(event) {
   const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+  if (process.env.STRIPE_LEGACY_PROCESSING_ENABLED !== "true") return response(410,{error:"Stripe processing is retired on this deployment."},headers);
+
   if (event.httpMethod !== "POST") return response(405,{error:"Method not allowed."},headers);
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !STRIPE_SECRET_KEY) {
     return response(500,{error:"Payout configuration is incomplete."},headers);
