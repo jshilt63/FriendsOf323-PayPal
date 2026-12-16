@@ -27,4 +27,14 @@ if(result && !['coffee_bean','treasurer'].includes(result.profile.role)){
   }catch(error){target.textContent=error.message||'Unable to load reporting.';}finally{button.disabled=false;}
  }
  button.onclick=load;await load();
+ if(profile.role==='coffee_bean'){
+  const {data:{session}}=await supabase.auth.getSession();
+  const res=await fetch('/.netlify/functions/paypal-financial-summary',{headers:{Authorization:'Bearer '+session.access_token}});
+  const data=await res.json();
+  if(res.ok&&data.environment==='sandbox'){
+   const test=document.createElement('button');test.className='table-action';test.textContent='Expire Abandoned Sandbox Checkouts';button.after(test);
+   const result=document.createElement('p');result.setAttribute('role','status');target.before(result);
+   test.onclick=async()=>{test.disabled=true;try{const {data:{session}}=await supabase.auth.getSession();const res=await fetch('/.netlify/functions/paypal-expire-sandbox',{method:'POST',headers:{Authorization:'Bearer '+session.access_token}});const data=await res.json();if(!res.ok)throw Error(data.error);result.textContent=data.expired+' abandoned Sandbox checkout(s) expired.';}catch(e){result.textContent=e.message;}finally{test.disabled=false;}};
+  }
+ }
 }
