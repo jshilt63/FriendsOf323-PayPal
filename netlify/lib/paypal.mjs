@@ -58,6 +58,17 @@ export async function staff(request, allowed = ['coffee_bean']) {
   if (!rows?.[0]?.is_active || !allowed.includes(rows[0].role)) fail('You do not have permission for this action.', 403);
   return user;
 }
+// Financial access is independent of ordinary Coffee Bean membership.
+export async function financialStaff(request) {
+  const user = await staff(request, ['coffee_bean','treasurer','barista','committee_member']);
+  const [profiles,owners] = await Promise.all([
+    db('/rest/v1/user_profiles?id=eq.'+encodeURIComponent(user.id)+'&select=role,is_active,financial_administrator'),
+    db('/rest/v1/portal_system_owner?select=user_id&singleton=eq.true')
+  ]);
+  const p=profiles[0];
+  if(!p?.is_active || !(p.role==='treasurer'||p.financial_administrator===true||owners[0]?.user_id===user.id)) fail('Financial administrator access is required.',403);
+  return user;
+}
 export const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
 export async function checkoutBy(field, value) {
   if (!['id','paypal_order_id','capture_id'].includes(field)) fail('Invalid checkout lookup.');
