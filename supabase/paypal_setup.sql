@@ -98,6 +98,7 @@ declare c public.paypal_checkouts%rowtype;total numeric;begin
  or nullif(p_capture_id,'') is null then raise exception 'PayPal capture does not match checkout.';end if;
  if c.capture_id is not null and c.capture_id<>p_capture_id then raise exception 'Checkout already has a different capture.';end if;
  if c.status in ('partially_refunded','refunded') then return to_jsonb(c);end if;
+ if c.status='completed' and c.capture_id=p_capture_id and (p_fee is null or c.fee_amount is not null) then return to_jsonb(c);end if;
  if c.environment='live' then
   if c.order_id is null then raise exception 'Production order link is missing.';end if;
   perform 1 from public.orders where id=c.order_id and record_status='active' and payment_provider='paypal' for update;
@@ -166,7 +167,7 @@ declare t public.paypal_pack_transfers%rowtype;l jsonb;sid uuid;a numeric;avail 
   select coalesce(available_credit,0)into avail from public.scout_summary where scout_id=sid;
   if a>coalesce(avail,0) then raise exception 'Amount exceeds available Scout credit.';end if;total:=total+a;
  end loop;
- perform 1 from public.pack_bank_deposits order by id for update;
+ perform 1 from public.pack_bank_deposits order by deposited_at,id for update;
  remaining:=total;
  insert into public.paypal_pack_transfers(request_key,source,reference,purpose,amount,transfer_date,created_by)
  values(p_request_key,p_source,btrim(p_reference),btrim(p_purpose),total,p_date,p_created_by)returning * into t;
